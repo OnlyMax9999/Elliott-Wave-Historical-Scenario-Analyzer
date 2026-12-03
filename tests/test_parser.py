@@ -193,3 +193,85 @@ def test_extreme_params_do_not_raise_and_are_deterministic():
     lad = ladder(*PATHS['nested'])
     for p in (ParseParams(k=1, max_legs=1), ParseParams(k=1), ParseParams(k=1, sibling_ratio=1.0)):
         assert parse(lad, p).cells == parse(lad, p).cells
+
+
+import numpy as np
+from helpers import bars, chart_sig
+from elliott.pivots import build_ladder
+
+BIG = ParseParams(k=50)
+
+
+def test_same_span_keeps_both_impulse_and_zigzag_readings():
+    ws = parse(ladder(*PATHS['dual']), BIG).interpretations(0, 0, 7)
+    assert sorted(w.pattern for w in ws) == ['impulse', 'zigzag']
+    imp = next(w for w in ws if w.pattern == 'impulse')
+    zz = next(w for w in ws if w.pattern == 'zigzag')
+    assert [c.pattern for c in imp.children] == ['leg', 'leg', 'leg', 'zigzag', 'leg'] and imp.children[3].truncated_c
+    assert [c.pattern for c in zz.children] == ['impulse', 'leg', 'leg'] and zz.children[0].truncated_fifth
+
+
+@pytest.mark.parametrize('name', list(PATHS))
+def test_mirror_and_600x_scale_give_identical_structure(name):
+    prices, thr = PATHS[name]
+    base = chart_sig(parse(ladder(prices, thr), BIG))
+    assert base                                            # 비어 있으면 검증이 비는 것
+    assert chart_sig(parse(ladder(mirror(prices), thr), BIG)) == base
+    assert chart_sig(parse(ladder([x * 600 for x in prices], thr), BIG)) == base
+
+
+@pytest.mark.parametrize('name', list(PATHS))
+def test_parse_is_deterministic_and_has_no_duplicate_interpretations(name):
+    lad = ladder(*PATHS[name])
+    a, b = parse(lad, BIG), parse(lad, BIG)
+    assert a.cells == b.cells and list(a.all_waves()) == list(b.all_waves())
+    for ws in a.cells.values():
+        assert len({w.key for w in ws}) == len(ws)
+
+
+def _check_tree(w, tol=0.0):
+    """트리 정합성과 하드 룰을 Wave 객체만으로 독립 재검사한다."""
+    assert w.size == 1 + sum(c.size for c in w.children)
+    if w.pattern == 'leg':
+        assert w.children == ()
+        return
+    assert w.children[0].start == w.start and w.children[-1].end == w.end
+    for a, b in zip(w.children, w.children[1:]):
+        assert a.end == b.start
+    s = 1 if w.start.kind == 'L' else -1
+    lp = [w.start.log_price] + [c.end.log_price for c in w.children]
+    if w.pattern == 'impulse':
+        assert len(w.children) == 5
+        assert all(c.pattern in ('leg', 'impulse') for c in w.children[0::2])
+        assert all(c.pattern in ('leg', 'zigzag') for c in w.children[1::2])
+        l1, l3, l5 = abs(lp[1] - lp[0]), abs(lp[3] - lp[2]), abs(lp[5] - lp[4])
+        assert s * (lp[2] - lp[0]) >= -tol and l3 + tol >= min(l1, l5) and s * (lp[4] - lp[1]) >= -tol
+        assert w.truncated_fifth == (s * (lp[5] - lp[3]) < 0)
+    else:
+        assert len(w.children) == 3
+        assert all(c.pattern in ('leg', 'impulse') for c in (w.children[0], w.children[2]))
+        assert w.children[1].pattern in ('leg', 'zigzag')
+        assert s * (lp[2] - lp[0]) >= -tol
+        assert w.truncated_c == (s * (lp[3] - lp[1]) < 0)
+    for c in w.children:
+        _check_tree(c, tol)
+
+
+def test_random_walk_trees_are_consistent_and_obey_hard_rules():
+    close = 100 * np.exp(np.cumsum(np.random.default_rng(11).normal(0, 0.01, 4000)))
+    chart = parse(build_ladder(bars(close), (0.02, 0.04, 0.08)), ParseParams(k=5, max_legs=9))
+    n = 0
+    for w in chart.all_waves():
+        _check_tree(w)
+        n += w.pattern != 'leg'
+    assert n > 0                                           # 0이면 길이나 seed를 늘려 검증이 비지 않게 한다
+
+
+def test_no_future_leak_prefix_of_data_gives_prefix_of_chart():
+    close = 100 * np.exp(np.cumsum(np.random.default_rng(5).normal(0, 0.01, 3000)))
+    thr, p = (0.02, 0.05), ParseParams(k=5, max_legs=9)
+    full = parse(build_ladder(bars(close), thr), p)
+    part = parse(build_ladder(bars(close[:2000]), thr), p)
+    assert part.cells
+    for key, ws in part.cells.items():
+        assert full.cells[key] == ws
