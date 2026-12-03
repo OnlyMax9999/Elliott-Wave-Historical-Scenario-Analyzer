@@ -1,0 +1,1 @@
+# Elliott-Wave-Historical-Scenario-Analyzer
