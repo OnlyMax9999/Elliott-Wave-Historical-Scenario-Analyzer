@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import itertools
 import math
 from dataclasses import dataclass, field
 from typing import Callable, Iterator, Sequence
@@ -123,10 +124,11 @@ def _splits(piv: Sequence[Pivot], cells: dict, lv: int, u: int, v: int, pattern:
                 break
             lists.append(allowed)
         else:
-            children = tuple(lst[0] for lst in lists)  # 임시: Task 7에서 조합 열거로 교체
-            out.append(Wave(lv, pattern, piv[u], piv[v], children,
-                            truncated_fifth=getattr(result, 'truncated_fifth', False),
-                            truncated_c=getattr(result, 'truncated_c', False)))
+            # 임시: 모든 자식 조합을 만든다. 상한이 없으므로 Task 7에서 K개 한도의 열거로 교체한다.
+            for children in itertools.product(*lists):
+                out.append(Wave(lv, pattern, piv[u], piv[v], children,
+                                truncated_fifth=pattern == 'impulse' and result.truncated_fifth,
+                                truncated_c=pattern == 'zigzag' and result.truncated_c))
     return out
 
 
@@ -134,6 +136,8 @@ def parse(ladder: Sequence[Sequence[Pivot]], params: ParseParams) -> Chart:
     """피벗 사다리(레벨 0이 가장 세밀)에서 구간 차트를 만든다."""
     levels = tuple(
         tuple(p for p in level if params.include_provisional or not p.provisional) for level in ladder)
+    # 레벨별 피벗 식별 (i, kind) -> 위치. 같은 봉의 고가와 저가가 같은 i를 가질 수 있어 kind를 함께 쓴다.
+    pos = [{(p.i, p.kind): n for n, p in enumerate(piv)} for piv in levels]
     cells: dict[tuple[int, int, int], tuple[Wave, ...]] = {}
     cuts: dict[int, CutStats] = {}
     for lv, piv in enumerate(levels):
@@ -143,6 +147,11 @@ def parse(ladder: Sequence[Sequence[Pivot]], params: ParseParams) -> Chart:
                 v = u + m
                 if m == 1:
                     cands = [Wave(lv, 'leg', piv[u], piv[v])]
+                    if lv >= 1:  # 같은 두 피벗이 한 단계 아래 레벨에서 이루는 구간의 leg 아닌 해석을 그대로 추가
+                        lo_u = pos[lv - 1].get((piv[u].i, piv[u].kind))
+                        lo_v = pos[lv - 1].get((piv[v].i, piv[v].kind))
+                        if lo_u is not None and lo_v is not None:
+                            cands += [w for w in cells.get((lv - 1, lo_u, lo_v), ()) if w.pattern != 'leg']
                 else:
                     cands = [w for pattern in ('impulse', 'zigzag')
                              for w in _splits(piv, cells, lv, u, v, pattern, params)]

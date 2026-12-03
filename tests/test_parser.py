@@ -101,3 +101,37 @@ def test_basic_impulse_is_mirror_and_scale_invariant(f):
     prices, thr = PATHS['basic']
     (w,) = parse(ladder(f(prices), thr), P).interpretations(0, 0, 5)
     assert w.pattern == 'impulse' and [c.pattern for c in w.children] == ['leg'] * 5
+
+
+def test_coarse_leg_decomposes_into_a_finer_impulse():
+    chart = parse(ladder(*PATHS['nested']), ParseParams(k=50))
+    assert [p.i // 20 for p in chart.ladder[1]] == [0, 1, 2, 7, 8, 9]
+    ws = chart.interpretations(1, 2, 3)                    # 125 -> 240
+    assert sorted(w.pattern for w in ws) == ['impulse', 'leg']
+    assert {w.level for w in ws if w.pattern == 'impulse'} == {0}
+
+
+def test_two_level_nested_impulse_wave3_is_a_lower_level_impulse():
+    chart = parse(ladder(*PATHS['nested']), ParseParams(k=50))
+    nested = [w for w in chart.interpretations(1, 0, 5)
+              if w.pattern == 'impulse' and w.children[2].pattern == 'impulse']
+    assert len(nested) == 1
+    w = nested[0]
+    assert w.level == 1 and w.children[2].level == 0
+    assert [c.pattern for c in w.children[2].children] == ['leg'] * 5
+    assert w.children[2].start.price == pytest.approx(125) and w.children[2].end.price == pytest.approx(240)
+
+
+def test_decomposition_never_adds_duplicate_legs():
+    chart = parse(ladder(*PATHS['nested']), ParseParams(k=50))
+    assert [w.pattern for w in chart.interpretations(1, 0, 1)] == ['leg']
+
+
+def test_pivots_sharing_a_bar_index_are_matched_by_kind():
+    # 같은 봉(i=10)의 고가 130과 저가 115가 모두 피벗이다. 레벨 1은 H(i=10)에서 시작한다.
+    fine = [pv(0, 100, 'L'), pv(10, 130, 'H'), pv(10, 115, 'L'), pv(20, 125, 'H'), pv(30, 105, 'L'), pv(40, 140, 'H')]
+    chart = parse([fine, [fine[1], fine[4]]], P)
+    ws = chart.interpretations(1, 0, 1)                    # 130(H, i=10) -> 105(L, i=30)
+    assert sorted(w.pattern for w in ws) == ['leg', 'zigzag']
+    zz = next(w for w in ws if w.pattern == 'zigzag')
+    assert zz.start is fine[1] and zz.children[0].end is fine[2]   # i만으로 찾았다면 L(i=10)과 혼동된다
