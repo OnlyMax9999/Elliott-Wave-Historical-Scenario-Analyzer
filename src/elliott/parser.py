@@ -4,7 +4,6 @@
 """
 from __future__ import annotations
 
-import itertools
 import math
 from dataclasses import dataclass, field
 from typing import Callable, Iterator, Sequence
@@ -102,6 +101,33 @@ def _odd_compositions(total: int, parts: int) -> Iterator[tuple[int, ...]]:
             yield (first,) + rest
 
 
+def _with_sum(sizes: Sequence[int], total: int) -> Iterator[tuple[int, ...]]:
+    """인덱스 합이 total인 튜플을 사전순으로 돌려준다."""
+    if not sizes:
+        if total == 0:
+            yield ()
+        return
+    for i in range(min(sizes[0] - 1, total) + 1):
+        for rest in _with_sum(sizes[1:], total - i):
+            yield (i,) + rest
+
+
+def enumerate_combos(sizes: Sequence[int], limit: int) -> list[tuple[int, ...]]:
+    """자식 목록 길이 sizes에 대한 인덱스 튜플을 (인덱스 합, 사전순)으로 최대 limit개 돌려준다.
+
+    목록은 이미 순위순이므로 합이 작을수록 좋은 조합이다. 순위 값 자체는 쓰지 않는다.
+    """
+    out: list[tuple[int, ...]] = []
+    if limit < 1 or any(s == 0 for s in sizes):
+        return out
+    for total in range(sum(s - 1 for s in sizes) + 1):
+        for combo in _with_sum(sizes, total):
+            out.append(combo)
+            if len(out) >= limit:
+                return out
+    return out
+
+
 def _ratio_ok(bounds: Sequence[Pivot], limit: float | None) -> bool:
     """자식 파동 로그 길이의 max/min이 limit 이하인지 본다 (경계값 통과, None이면 제한 없음)."""
     if limit is None:
@@ -136,8 +162,9 @@ def _splits(piv: Sequence[Pivot], cells: dict, lv: int, u: int, v: int, pattern:
                 break
             lists.append(allowed)
         else:
-            # 임시: 모든 자식 조합을 만든다. 상한이 없으므로 Task 7에서 K개 한도의 열거로 교체한다.
-            for children in itertools.product(*lists):
+            # 각 자식 목록은 순위순이다. 경계 조합마다 최대 K개의 자식 조합만 만든다.
+            for combo in enumerate_combos([len(lst) for lst in lists], params.k):
+                children = tuple(lists[j][c] for j, c in enumerate(combo))
                 out.append(Wave(lv, pattern, piv[u], piv[v], children,
                                 truncated_fifth=pattern == 'impulse' and result.truncated_fifth,
                                 truncated_c=pattern == 'zigzag' and result.truncated_c))
@@ -172,6 +199,8 @@ def parse(ladder: Sequence[Sequence[Pivot]], params: ParseParams) -> Chart:
                     cands = [w for pattern in ('impulse', 'zigzag')
                              for w in _splits(piv, cells, lv, u, v, pattern, params, counters)]
                 if cands:
-                    cells[(lv, u, v)] = tuple(cands)
+                    cands.sort(key=lambda w: (params.rank(w), w.key))
+                    counters['beam_dropped'] += max(0, len(cands) - params.k)
+                    cells[(lv, u, v)] = tuple(cands[:params.k])
         cuts[lv] = CutStats(**counters)
     return Chart(levels, params, cells, cuts)

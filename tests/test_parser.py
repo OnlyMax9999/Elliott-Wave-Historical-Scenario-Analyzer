@@ -159,3 +159,37 @@ def test_groups_off_requires_single_leg_children():
     assert [w.pattern for w in chart.interpretations(0, 1, 4)] == ['zigzag']   # 3레그 지그재그 자체는 가능
     basic = parse(ladder(*PATHS['basic']), ParseParams(k=10, allow_same_level_groups=False))
     assert [w.pattern for w in basic.interpretations(0, 0, 5)] == ['impulse']
+
+
+from elliott.parser import enumerate_combos
+
+
+def test_enumerate_combos_orders_by_index_sum_then_lexicographic():
+    assert enumerate_combos((2, 3), 4) == [(0, 0), (0, 1), (1, 0), (0, 2)]
+    assert len(enumerate_combos((2, 3), 99)) == 6
+    assert enumerate_combos((), 5) == [()]
+
+
+def test_k1_keeps_the_best_ranked_interpretation_and_counts_the_cut():
+    chart = parse(ladder(*PATHS['dual']), ParseParams(k=1))
+    (w,) = chart.interpretations(0, 0, 7)
+    assert w.pattern == 'impulse'                          # 순위 동률, key로 'impulse' < 'zigzag'
+    assert chart.cuts[0].beam_dropped >= 1
+
+
+def test_injected_rank_changes_which_interpretation_survives():
+    lad = ladder(*PATHS['nested'])
+    simple = parse(lad, ParseParams(k=1)).interpretations(1, 0, 5)[0]
+    rich = parse(lad, ParseParams(k=1, rank=lambda w: (-w.size,))).interpretations(1, 0, 5)[0]
+    assert simple.children[2].pattern == 'leg' and rich.children[2].pattern == 'impulse'
+
+
+def test_k2_keeps_both_wave3_readings_in_the_nested_cell():
+    ws = parse(ladder(*PATHS['nested']), ParseParams(k=2)).interpretations(1, 0, 5)
+    assert sorted(w.children[2].pattern for w in ws) == ['impulse', 'leg']
+
+
+def test_extreme_params_do_not_raise_and_are_deterministic():
+    lad = ladder(*PATHS['nested'])
+    for p in (ParseParams(k=1, max_legs=1), ParseParams(k=1), ParseParams(k=1, sibling_ratio=1.0)):
+        assert parse(lad, p).cells == parse(lad, p).cells
