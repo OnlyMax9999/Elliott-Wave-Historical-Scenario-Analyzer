@@ -102,8 +102,17 @@ def _odd_compositions(total: int, parts: int) -> Iterator[tuple[int, ...]]:
             yield (first,) + rest
 
 
+def _ratio_ok(bounds: Sequence[Pivot], limit: float | None) -> bool:
+    """자식 파동 로그 길이의 max/min이 limit 이하인지 본다 (경계값 통과, None이면 제한 없음)."""
+    if limit is None:
+        return True
+    lengths = [abs(b.log_price - a.log_price) for a, b in zip(bounds, bounds[1:])]
+    lo = min(lengths)
+    return lo > 0 and max(lengths) / lo <= limit
+
+
 def _splits(piv: Sequence[Pivot], cells: dict, lv: int, u: int, v: int, pattern: str,
-            params: ParseParams) -> list[Wave]:
+            params: ParseParams, counters: dict[str, int]) -> list[Wave]:
     """같은 레벨 피벗으로 구간 (u, v)를 pattern으로 나눈 해석 후보를 모두 만든다."""
     parts = _PARTS[pattern]
     out: list[Wave] = []
@@ -114,6 +123,9 @@ def _splits(piv: Sequence[Pivot], cells: dict, lv: int, u: int, v: int, pattern:
         for c in comp:
             idx.append(idx[-1] + c)
         bounds = [piv[x] for x in idx]
+        if not _ratio_ok(bounds, params.sibling_ratio):
+            counters['ratio_rejected'] += 1
+            continue
         result = check_impulse(bounds, params.tol) if pattern == 'impulse' else check_zigzag(bounds, params.tol)
         if not result.ok:
             continue
@@ -142,7 +154,11 @@ def parse(ladder: Sequence[Sequence[Pivot]], params: ParseParams) -> Chart:
     cuts: dict[int, CutStats] = {}
     for lv, piv in enumerate(levels):
         n = len(piv)
+        counters = {'ratio_rejected': 0, 'legs_skipped': 0, 'beam_dropped': 0}
         for m in range(1, n, 2):  # 구간의 레그 수는 홀수
+            if params.max_legs is not None and m > params.max_legs:
+                counters['legs_skipped'] += sum(n - mm for mm in range(m, n, 2))
+                break
             for u in range(n - m):
                 v = u + m
                 if m == 1:
@@ -154,8 +170,8 @@ def parse(ladder: Sequence[Sequence[Pivot]], params: ParseParams) -> Chart:
                             cands += [w for w in cells.get((lv - 1, lo_u, lo_v), ()) if w.pattern != 'leg']
                 else:
                     cands = [w for pattern in ('impulse', 'zigzag')
-                             for w in _splits(piv, cells, lv, u, v, pattern, params)]
+                             for w in _splits(piv, cells, lv, u, v, pattern, params, counters)]
                 if cands:
                     cells[(lv, u, v)] = tuple(cands)
-        cuts[lv] = CutStats()
+        cuts[lv] = CutStats(**counters)
     return Chart(levels, params, cells, cuts)

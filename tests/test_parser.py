@@ -135,3 +135,27 @@ def test_pivots_sharing_a_bar_index_are_matched_by_kind():
     assert sorted(w.pattern for w in ws) == ['leg', 'zigzag']
     zz = next(w for w in ws if w.pattern == 'zigzag')
     assert zz.start is fine[1] and zz.children[0].end is fine[2]   # i만으로 찾았다면 L(i=10)과 혼동된다
+
+
+def test_sibling_ratio_rejects_disproportionate_impulses():
+    lad = ladder(*PATHS['basic'])              # 자식 로그 길이의 max/min ≈ 3.42
+    assert any(w.pattern == 'impulse' for w in parse(lad, ParseParams(k=10, sibling_ratio=4.0)).interpretations(0, 0, 5))
+    chart = parse(lad, ParseParams(k=10, sibling_ratio=3.0))
+    assert not any(w.pattern == 'impulse' for w in chart.interpretations(0, 0, 5))
+    assert chart.cuts[0].ratio_rejected >= 1
+
+
+def test_max_legs_skips_long_spans():
+    lad = ladder(*PATHS['w2zz'])
+    chart = parse(lad, ParseParams(k=10, max_legs=3))
+    assert chart.interpretations(0, 0, 7) == () and chart.interpretations(0, 1, 4) != ()
+    assert chart.cuts[0].legs_skipped >= 1
+
+
+def test_groups_off_requires_single_leg_children():
+    lad = ladder(*PATHS['w2zz'])
+    chart = parse(lad, ParseParams(k=10, allow_same_level_groups=False))
+    assert chart.interpretations(0, 0, 7) == ()           # 2파가 3레그 묶음이라 불가
+    assert [w.pattern for w in chart.interpretations(0, 1, 4)] == ['zigzag']   # 3레그 지그재그 자체는 가능
+    basic = parse(ladder(*PATHS['basic']), ParseParams(k=10, allow_same_level_groups=False))
+    assert [w.pattern for w in basic.interpretations(0, 0, 5)] == ['impulse']
