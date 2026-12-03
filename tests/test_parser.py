@@ -57,3 +57,47 @@ def test_waveB_beyond_A_start_gives_no_zigzag():
 def test_a_single_leg_is_never_read_as_zigzag_or_impulse():
     chart = parse(ladder(*PATHS['zigzag']), P)
     assert [w.pattern for w in chart.interpretations(0, 0, 1)] == ['leg']
+
+
+from elliott.synth import mirror
+
+
+def test_basic_impulse_is_parsed_exactly_once():
+    (w,) = parse(ladder(*PATHS['basic']), P).interpretations(0, 0, 5)
+    assert w.pattern == 'impulse' and (w.start.i, w.end.i, w.level) == (0, 100, 0)
+    assert [c.pattern for c in w.children] == ['leg'] * 5 and not w.truncated_fifth
+
+
+def test_impulse_with_zigzag_wave2_at_the_same_level():
+    ws = parse(ladder(*PATHS['w2zz']), P).interpretations(0, 0, 7)
+    imp = [w for w in ws if w.pattern == 'impulse']
+    assert len(imp) == 1
+    assert [c.pattern for c in imp[0].children] == ['leg', 'zigzag', 'leg', 'leg', 'leg']
+
+
+def test_rule_breaking_paths_give_no_impulse():
+    for prices in ([100, 130, 95, 175, 150, 200, 170], [100, 140, 120, 150, 142, 200, 170],
+                   [100, 130, 115, 175, 125, 200, 170]):
+        ws = parse(ladder(prices, (0.05,)), P).interpretations(0, 0, 5)
+        assert all(w.pattern != 'impulse' for w in ws)
+
+
+def test_truncated_fifth_is_flagged():
+    prices = [100, 130, 115, 175, 150, 170, 140]            # 5파가 3파 끝에 못 미침
+    ws = parse(ladder(prices, (0.05,)), P).interpretations(0, 0, 5)
+    (w,) = [w for w in ws if w.pattern == 'impulse']
+    assert w.truncated_fifth
+
+
+def test_tol_is_applied_to_hard_rules():
+    prices = [100, 130, 99.5, 175, 150, 200, 170]           # 2파가 시작점을 약간 넘음
+    assert not any(w.pattern == 'impulse' for w in parse(ladder(prices, (0.05,)), P).interpretations(0, 0, 5))
+    chart = parse(ladder(prices, (0.05,)), ParseParams(k=10, tol=0.01))
+    assert any(w.pattern == 'impulse' for w in chart.interpretations(0, 0, 5))
+
+
+@pytest.mark.parametrize('f', [mirror, lambda p: [x * 600 for x in p]])
+def test_basic_impulse_is_mirror_and_scale_invariant(f):
+    prices, thr = PATHS['basic']
+    (w,) = parse(ladder(f(prices), thr), P).interpretations(0, 0, 5)
+    assert w.pattern == 'impulse' and [c.pattern for c in w.children] == ['leg'] * 5

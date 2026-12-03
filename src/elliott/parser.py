@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Iterator, Sequence
 
 from elliott.pivots import Pivot
-from elliott.rules import check_zigzag
+from elliott.rules import check_impulse, check_zigzag
 
 RankFn = Callable[['Wave'], tuple]  # 작을수록 먼저 남는다
 
@@ -84,9 +84,10 @@ class Chart:
 
 # 분할 패턴별 파동 위치마다 허용되는 자식 패턴 (결정 3)
 _ALLOWED = {
+    'impulse': (('leg', 'impulse'), ('leg', 'zigzag'), ('leg', 'impulse'), ('leg', 'zigzag'), ('leg', 'impulse')),
     'zigzag': (('leg', 'impulse'), ('leg', 'zigzag'), ('leg', 'impulse')),
 }
-_PARTS = {'zigzag': 3}
+_PARTS = {'impulse': 5, 'zigzag': 3}
 
 
 def _odd_compositions(total: int, parts: int) -> Iterator[tuple[int, ...]]:
@@ -112,7 +113,7 @@ def _splits(piv: Sequence[Pivot], cells: dict, lv: int, u: int, v: int, pattern:
         for c in comp:
             idx.append(idx[-1] + c)
         bounds = [piv[x] for x in idx]
-        result = check_zigzag(bounds, params.tol)
+        result = check_impulse(bounds, params.tol) if pattern == 'impulse' else check_zigzag(bounds, params.tol)
         if not result.ok:
             continue
         lists = []
@@ -123,7 +124,9 @@ def _splits(piv: Sequence[Pivot], cells: dict, lv: int, u: int, v: int, pattern:
             lists.append(allowed)
         else:
             children = tuple(lst[0] for lst in lists)  # 임시: Task 7에서 조합 열거로 교체
-            out.append(Wave(lv, pattern, piv[u], piv[v], children, truncated_c=result.truncated_c))
+            out.append(Wave(lv, pattern, piv[u], piv[v], children,
+                            truncated_fifth=getattr(result, 'truncated_fifth', False),
+                            truncated_c=getattr(result, 'truncated_c', False)))
     return out
 
 
@@ -138,7 +141,11 @@ def parse(ladder: Sequence[Sequence[Pivot]], params: ParseParams) -> Chart:
         for m in range(1, n, 2):  # 구간의 레그 수는 홀수
             for u in range(n - m):
                 v = u + m
-                cands = [Wave(lv, 'leg', piv[u], piv[v])] if m == 1 else _splits(piv, cells, lv, u, v, 'zigzag', params)
+                if m == 1:
+                    cands = [Wave(lv, 'leg', piv[u], piv[v])]
+                else:
+                    cands = [w for pattern in ('impulse', 'zigzag')
+                             for w in _splits(piv, cells, lv, u, v, pattern, params)]
                 if cands:
                     cells[(lv, u, v)] = tuple(cands)
         cuts[lv] = CutStats()
