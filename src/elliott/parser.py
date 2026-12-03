@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Iterator, Sequence
 
 from elliott.pivots import Pivot
+from elliott.rules import check_zigzag
 
 RankFn = Callable[['Wave'], tuple]  # 작을수록 먼저 남는다
 
@@ -81,6 +82,51 @@ class Chart:
             yield from self.cells[key]
 
 
+# 분할 패턴별 파동 위치마다 허용되는 자식 패턴 (결정 3)
+_ALLOWED = {
+    'zigzag': (('leg', 'impulse'), ('leg', 'zigzag'), ('leg', 'impulse')),
+}
+_PARTS = {'zigzag': 3}
+
+
+def _odd_compositions(total: int, parts: int) -> Iterator[tuple[int, ...]]:
+    """total을 홀수 parts개의 합으로 나누는 방법을 사전순으로 돌려준다 (파동은 항상 홀수 레그)."""
+    if parts == 1:
+        if total % 2 == 1:
+            yield (total,)
+        return
+    for first in range(1, total - (parts - 1) + 1, 2):
+        for rest in _odd_compositions(total - first, parts - 1):
+            yield (first,) + rest
+
+
+def _splits(piv: Sequence[Pivot], cells: dict, lv: int, u: int, v: int, pattern: str,
+            params: ParseParams) -> list[Wave]:
+    """같은 레벨 피벗으로 구간 (u, v)를 pattern으로 나눈 해석 후보를 모두 만든다."""
+    parts = _PARTS[pattern]
+    out: list[Wave] = []
+    for comp in _odd_compositions(v - u, parts):
+        if not params.allow_same_level_groups and any(c != 1 for c in comp):
+            continue
+        idx = [u]
+        for c in comp:
+            idx.append(idx[-1] + c)
+        bounds = [piv[x] for x in idx]
+        result = check_zigzag(bounds, params.tol)
+        if not result.ok:
+            continue
+        lists = []
+        for j in range(parts):
+            allowed = [w for w in cells.get((lv, idx[j], idx[j + 1]), ()) if w.pattern in _ALLOWED[pattern][j]]
+            if not allowed:
+                break
+            lists.append(allowed)
+        else:
+            children = tuple(lst[0] for lst in lists)  # 임시: Task 7에서 조합 열거로 교체
+            out.append(Wave(lv, pattern, piv[u], piv[v], children, truncated_c=result.truncated_c))
+    return out
+
+
 def parse(ladder: Sequence[Sequence[Pivot]], params: ParseParams) -> Chart:
     """피벗 사다리(레벨 0이 가장 세밀)에서 구간 차트를 만든다."""
     levels = tuple(
@@ -88,7 +134,12 @@ def parse(ladder: Sequence[Sequence[Pivot]], params: ParseParams) -> Chart:
     cells: dict[tuple[int, int, int], tuple[Wave, ...]] = {}
     cuts: dict[int, CutStats] = {}
     for lv, piv in enumerate(levels):
-        for u in range(len(piv) - 1):
-            cells[(lv, u, u + 1)] = (Wave(lv, 'leg', piv[u], piv[u + 1]),)
+        n = len(piv)
+        for m in range(1, n, 2):  # 구간의 레그 수는 홀수
+            for u in range(n - m):
+                v = u + m
+                cands = [Wave(lv, 'leg', piv[u], piv[v])] if m == 1 else _splits(piv, cells, lv, u, v, 'zigzag', params)
+                if cands:
+                    cells[(lv, u, v)] = tuple(cands)
         cuts[lv] = CutStats()
     return Chart(levels, params, cells, cuts)

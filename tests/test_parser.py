@@ -35,3 +35,25 @@ def test_empty_or_tiny_ladders_give_empty_charts_without_error(lad):
 def test_params_are_validated(kw):
     with pytest.raises(ValueError):
         ParseParams(**kw)
+
+
+def test_zigzag_is_parsed_with_three_leg_children():
+    chart = parse(ladder(*PATHS['zigzag']), P)
+    (w,) = chart.interpretations(0, 0, 3)
+    assert w.pattern == 'zigzag' and w.level == 0 and not w.truncated_c
+    assert [c.pattern for c in w.children] == ['leg'] * 3
+
+
+def test_truncated_c_is_flagged_but_kept():
+    (w,) = parse(ladder(*PATHS['zz_trunc']), P).interpretations(0, 0, 3)
+    assert w.pattern == 'zigzag' and w.truncated_c
+
+
+def test_waveB_beyond_A_start_gives_no_zigzag():
+    prices = [100, 140, 95, 165, 140]                       # B가 A 시작점 아래로
+    assert parse(ladder(prices, (0.05,)), P).interpretations(0, 0, 3) == ()
+
+
+def test_a_single_leg_is_never_read_as_zigzag_or_impulse():
+    chart = parse(ladder(*PATHS['zigzag']), P)
+    assert [w.pattern for w in chart.interpretations(0, 0, 1)] == ['leg']
