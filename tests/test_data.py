@@ -1,6 +1,6 @@
 import numpy as np, pandas as pd, pytest
 from conftest import FakeExchange, make_candles
-from elliott.data import clean, resample, add_log_prices, fetch_ohlcv_all
+from elliott.data import clean, resample, add_log_prices, fetch_ohlcv_all, load_cached
 
 def test_clean_drops_nonpositive_and_repairs_high_low():
     idx = pd.date_range('2020-01-01', periods=3, freq='15min', tz='UTC')
@@ -38,3 +38,14 @@ def test_fetch_resumes_from_cache_and_replaces_last_candle(tmp_path):
     assert len(out) == 30 and out.index.is_unique
     assert out['close'].iloc[24] == 999.0
     assert min(ex2.calls) == candles[24][0]
+
+
+def test_load_cached_returns_the_cached_frame(tmp_path):
+    candles = make_candles(25)
+    ex = FakeExchange(candles, now_ms=candles[-1][0] + 900_000)
+    df = fetch_ohlcv_all('15m', since='2020-01-01T00:00:00Z', limit=10, cache_dir=tmp_path, exchange=ex)
+    pd.testing.assert_frame_equal(load_cached('15m', cache_dir=tmp_path), df)
+
+def test_load_cached_raises_when_cache_is_missing(tmp_path):
+    with pytest.raises(FileNotFoundError):
+        load_cached('15m', cache_dir=tmp_path)

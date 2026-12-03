@@ -14,6 +14,22 @@ ANALYSIS_TIMEFRAME = '15m'
 _OHLC = ['open', 'high', 'low', 'close']
 
 
+def _cache_path(timeframe: str, symbol: str, cache_dir: Path) -> Path:
+    return Path(cache_dir) / f"{EXCHANGE_ID}_{symbol.replace('/', '')}_{timeframe}.parquet"
+
+
+def load_cached(
+    timeframe: str = ANALYSIS_TIMEFRAME,
+    symbol: str = SYMBOL,
+    cache_dir: Path = Path('data_cache'),
+) -> pd.DataFrame:
+    """수집해 둔 캐시만 읽는다 (네트워크 없음). 캐시가 없으면 FileNotFoundError."""
+    path = _cache_path(timeframe, symbol, cache_dir)
+    if not path.exists():
+        raise FileNotFoundError(f'캐시가 없습니다: {path} (먼저 scripts/probe_bitstamp.py로 수집)')
+    return pd.read_parquet(path)
+
+
 def fetch_ohlcv_all(
     timeframe: str = ANALYSIS_TIMEFRAME,
     since: str = '2011-08-01T00:00:00Z',
@@ -32,7 +48,7 @@ def fetch_ohlcv_all(
 
     cache_dir = Path(cache_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
-    cache_file = cache_dir / f"{EXCHANGE_ID}_{symbol.replace('/', '')}_{timeframe}.parquet"
+    cache_file = _cache_path(timeframe, symbol, cache_dir)
 
     cursor = exchange.parse8601(since)
     cached = None
