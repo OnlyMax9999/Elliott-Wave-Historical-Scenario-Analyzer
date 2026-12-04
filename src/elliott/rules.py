@@ -41,6 +41,35 @@ def check_impulse(p: Sequence[Pivot], tol: float = 0.0) -> RuleResult:
 
 
 @dataclass(frozen=True)
+class ZigzagResult:
+    ok: bool
+    violated: tuple[str, ...]  # 'alternation', 'waveB_retrace' 중 이 순서의 부분집합
+    truncated_c: bool
+
+
+def check_zigzag(p: Sequence[Pivot], tol: float = 0.0) -> ZigzagResult:
+    """연속한 4개 피벗(A 시작, A 끝, B 끝, C 끝)이 지그재그 규칙을 지키는지 검사한다.
+
+    p[0].kind == 'L'이면 상승 지그재그(A 상승, B 하락, C 상승), 'H'이면 하락이다.
+    B파가 A파 시작점을 넘으면 위반이고, C파가 A파 끝에 못 미치는 것은 위반이 아니라 절단 표시다.
+    """
+    if len(p) != 4:
+        raise ValueError('zigzag needs exactly 4 pivots')
+    s = 1 if p[0].kind == 'L' else -1
+    kinds = ['L', 'H', 'L', 'H'] if s == 1 else ['H', 'L', 'H', 'L']
+    lp = [x.log_price for x in p]
+    legs_ok = all((lp[k + 1] - lp[k]) * s * (1 if k % 2 == 0 else -1) > 0 for k in range(3))
+    if [x.kind for x in p] != kinds or not legs_ok:
+        return ZigzagResult(False, ('alternation',), False)
+
+    violated = []
+    if s * (lp[2] - lp[0]) < -tol:
+        violated.append('waveB_retrace')
+    truncated = s * (lp[3] - lp[1]) < 0
+    return ZigzagResult(not violated, tuple(violated), truncated)
+
+
+@dataclass(frozen=True)
 class ImpulseHit:
     start: int  # 입력 목록 안에서 첫 피벗의 위치
     pivots: tuple[Pivot, ...]  # 6개

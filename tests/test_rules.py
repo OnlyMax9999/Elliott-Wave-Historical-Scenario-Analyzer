@@ -1,6 +1,6 @@
 import pytest
 from helpers import pv, seq
-from elliott.rules import check_impulse
+from elliott.rules import check_impulse, check_zigzag
 from elliott.synth import mirror
 
 CASES = [
@@ -37,3 +37,36 @@ def test_non_alternating_or_wrong_direction_fails_alternation():
 def test_requires_six_pivots():
     with pytest.raises(ValueError):
         check_impulse(seq([100, 130, 115]))
+
+
+ZZ_CASES = [
+    ([100, 140, 118, 165], (), False),
+    ([100, 140, 100, 165], (), False),                          # B가 정확히 A 시작점
+    ([100, 140, 95, 165], ('waveB_retrace',), False),
+    ([100, 140, 118, 135], (), True),                           # C가 A 끝에 못 미침
+    ([100, 140, 118, 140], (), False),                          # C가 A 끝에 정확히 닿음
+]
+
+
+@pytest.mark.parametrize('prices,violated,truncated', ZZ_CASES)
+def test_zigzag_up_and_mirrored_down_give_same_result(prices, violated, truncated):
+    for r in (check_zigzag(seq(prices, 'L')), check_zigzag(seq(mirror(prices), 'H'))):
+        assert r.violated == violated and r.truncated_c == truncated
+        assert r.ok == (violated == ())
+
+
+def test_zigzag_tolerance_forgives_small_waveB_breach():
+    prices = [100, 140, 99.5, 165]
+    assert check_zigzag(seq(prices)).violated == ('waveB_retrace',)
+    assert check_zigzag(seq(prices), tol=0.01).ok
+
+
+def test_zigzag_non_alternating_or_wrong_direction_fails_alternation():
+    same_kind = [pv(k, p, 'L') for k, p in enumerate([100, 140, 118, 165])]
+    assert check_zigzag(same_kind).violated == ('alternation',)
+    assert check_zigzag(seq([100, 90, 95, 120])).violated == ('alternation',)
+
+
+def test_zigzag_requires_four_pivots():
+    with pytest.raises(ValueError):
+        check_zigzag(seq([100, 140, 118]))
