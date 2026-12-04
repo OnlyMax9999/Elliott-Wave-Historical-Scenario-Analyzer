@@ -1,6 +1,6 @@
 import pytest
 from helpers import PATHS, ladder, pv
-from elliott.parser import ParseParams, parse
+from elliott.parser import DEFAULT_PARSE_PARAMS, ParseParams, parse
 
 P = ParseParams(k=10)
 
@@ -275,3 +275,15 @@ def test_no_future_leak_prefix_of_data_gives_prefix_of_chart():
     assert part.cells
     for key, ws in part.cells.items():
         assert full.cells[key] == ws
+
+
+def test_default_parse_params_are_the_measured_values():
+    """실측(2026-12-04, 15분봉 536,307개)으로 확정한 값. 바꾸려면 설계서 12장과 사용자 확인이 필요하다."""
+    assert (DEFAULT_PARSE_PARAMS.k, DEFAULT_PARSE_PARAMS.sibling_ratio, DEFAULT_PARSE_PARAMS.max_legs) == (200, 20.0, 15)
+    assert DEFAULT_PARSE_PARAMS.tol == 0.0 and DEFAULT_PARSE_PARAMS.include_provisional is False
+
+
+def test_default_parse_params_find_the_textbook_impulse():
+    chart = parse(ladder(*PATHS['basic']), DEFAULT_PARSE_PARAMS)
+    top = chart.interpretations(0, 0, 5)
+    assert [w.pattern for w in top] == ['impulse']

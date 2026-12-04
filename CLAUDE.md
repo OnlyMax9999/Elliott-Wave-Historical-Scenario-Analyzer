@@ -7,13 +7,13 @@ Bitstamp BTC/USD 15분봉의 역사 전체를 덮는 엘리어트 파동 시나�
 ## 명령
 
 - 설치: `pip install -e '.[dev]'`
-- 테스트: `pytest -q` (네트워크 없이 통과해야 한다. 현재 95개)
+- 테스트: `pytest -q` (네트워크 없이 통과해야 한다. 현재 97개)
 - 실데이터 측정: `python scripts/probe_bitstamp.py` (네트워크 필요, 사용자 로컬에서만 실행)
 - 파싱 시간 측정: `python scripts/probe_parse.py --k 5 --max-legs 9` (수집된 캐시만 읽는다. `--synthetic N`으로 캐시 없이 동작 확인)
 
 ## 구조
 
-- `src/elliott/` data, pivots, rules, synth (M1 완료), parser (M2 구현 완료, 실측 대기). cover, confirm, project, scoring, group, app은 M3 이후.
+- `src/elliott/` data, pivots, rules, synth (M1 완료), parser (M2 완료). cover, confirm, project, scoring, group, app은 M3 이후.
 - `tests/`는 모듈마다 `test_<모듈>.py` 하나. 공용 헬퍼는 `tests/helpers.py`와 `tests/conftest.py`.
 - 모듈 간 인터페이스는 `docs/design.md` 6장 표를 따른다. 새 모듈을 만들면 그 표를 갱신한다.
 
@@ -44,9 +44,9 @@ Bitstamp BTC/USD 15분봉의 역사 전체를 덮는 엘리어트 파동 시나�
 - 주석과 docstring은 한국어, 식별자는 영어. 커밋 메시지는 영어 conventional 형식 (`feat:`, `fix:`, `chore:`).
 - 새 의존성은 추가 전에 사용자에게 묻는다.
 
-## 현재 상태 (2026-12-03)
+## 현재 상태 (2026-12-04)
 
-- M1 완료. M2(계층 파싱 엔진, 계획: `docs/plans/m2-parser.md`)는 구현과 합성 데이터 검증을 마쳤고 실측을 기다린다. 다음 마일스톤(M3)은 실측 후 계획을 쓴다.
-- 실측이 확정할 값: `DEFAULT_THRESHOLDS`, `ParseParams`의 K와 `sibling_ratio`와 `max_legs`, 첫 캔들 시각 (빈 페이지 건너뛰기 문제 확인), 15분봉 전체 역사의 파싱 시간(목표 10분 이내).
+- M1, M2 완료. M2(계층 파싱 엔진, 계획: `docs/plans/m2-parser.md`)는 실데이터 536,307개 캔들을 144초에 처리했다 (목표 10분 이내). 기본값은 `parser.DEFAULT_PARSE_PARAMS` (K=200, sibling_ratio=20.0, max_legs=15)이고 근거와 실측 수치는 설계서 12장에 있다.
+- 다음 마일스톤은 M3이며 계획(`docs/plans/`)을 먼저 쓰고 승인을 받는다. 계획에서 다룰 것: 빔을 (칸, 패턴)별 K개로 바꾸는 안(§12 결정 5 변경), 위쪽 레벨 해석 수가 K에 수렴하지 않는 문제. 순위 함수는 M4 전까지 임시값이다.
 - 알려진 미해결 사항은 `docs/design.md` 13장.
-- 미검증: 실제 pytest와 parquet 왕복은 이 저장소가 만들어진 환경에서 확인하지 못했다. 로컬에서 `pytest -q`가 통과하는지 먼저 확인한다.
+- 미검증: 실데이터 메모리 사용량, 최대 레그 15와 K=1000 조합의 시간, 빈 페이지 건너뛰기가 초기 캔들을 넘겼는지 여부 (설계서 13장).

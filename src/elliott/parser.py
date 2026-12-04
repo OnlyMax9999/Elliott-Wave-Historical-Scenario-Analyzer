@@ -59,6 +59,11 @@ class ParseParams:
             raise ValueError('tol must be a finite number >= 0')
 
 
+# 15분봉 전체 역사(536,307개)의 실측으로 확정한 기본값 (설계서 12장 결정 로그 참고).
+# 값은 "10분 안에 끝나고 해석 수가 다룰 만한 규모인가"로만 정했고 실데이터 정답 여부로 튜닝하지 않았다.
+DEFAULT_PARSE_PARAMS = ParseParams(k=200, sibling_ratio=20.0, max_legs=15)
+
+
 @dataclass(frozen=True)
 class CutStats:
     ratio_rejected: int = 0  # 비율 제한으로 버려진 경계 조합 수
