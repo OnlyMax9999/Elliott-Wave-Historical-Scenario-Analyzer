@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 
 from elliott.data import ANALYSIS_TIMEFRAME, clean, load_cached
-from elliott.parser import ParseParams, parse
+from elliott.parser import ParseParams, Wave, parse
 from elliott.pivots import DEFAULT_THRESHOLDS, build_ladder
 
 
@@ -27,6 +27,11 @@ def _synthetic_frame(n: int, seed: int = 0) -> pd.DataFrame:
     idx = pd.date_range('2020-01-01', periods=n, freq='15min', tz='UTC')
     return pd.DataFrame({'open': open_, 'high': np.maximum(open_, close), 'low': np.minimum(open_, close),
                          'close': close, 'volume': 1.0}, index=idx)
+
+
+def _child_ratio(w: Wave) -> float:
+    lengths = [abs(c.end.log_price - c.start.log_price) for c in w.children]
+    return max(lengths) / min(lengths)
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -64,6 +69,11 @@ def main(argv: Sequence[str] | None = None) -> None:
         print(f'level={lv} thr={thresholds[lv]} pivots={len(piv)} cells={len(cells)} '
               f'leg={patterns["leg"]} zigzag={patterns["zigzag"]} impulse={patterns["impulse"]} '
               f'cuts={chart.cuts[lv]}')
+    # 형제 비율(자식 로그 길이의 max/min) 분포: sibling_ratio 상한을 정할 때 꼬리가 어디서 시작하는지 보는 용도
+    ratios = np.array([_child_ratio(w) for w in chart.all_waves() if w.children])
+    if len(ratios):
+        pct = ' '.join(f'p{q}={np.percentile(ratios, q):.1f}' for q in (50, 90, 99, 99.9))
+        print(f'sibling ratio over {len(ratios)} non-leg waves: {pct} max={ratios.max():.1f}')
     print(f'parse seconds={parse_s:.2f} total waves={sum(1 for _ in chart.all_waves())} params={params}')
 
 
